@@ -30,33 +30,55 @@ TIMEOUT = 25
 # Policy rates have no clean free API. Edit these when a central bank moves;
 # the workflow will pick the change up on its next run.
 RATES = {
-    "bsp":  ("5.00%",        "27 Aug · next 22 Oct"),
-    "fed":  ("3.75-4.00%",   "16 Sep · next 28 Oct"),
-    "boj":  ("1.25%",        "18 Sep · next 30 Oct"),
-    "ecb":  ("2.50%",        "10 Sep · next 29 Oct"),
+    # (rate, when it last moved and any hold since). The move itself is in MOVES.
+    "bsp":  ("5.50%",        "on 22 Oct"),
+    "fed":  ("3.75-4.00%",   "on 16 Sep, held 28 Oct"),
+    "boj":  ("1.25%",        "on 18 Sep, held 30 Oct"),
+    "ecb":  ("2.50%",        "on 10 Sep, held 29 Oct"),
 }
+
+# Next policy decision per central bank: (date in PHT, time in PHT or ""). Shown in
+# "Coming up" and after each rate in the table. Once a date has passed, "Coming up"
+# says so until it is updated here and in RATES/MOVES.
+MEETINGS = {
+    "fed": ("2026-12-10", "3:00 AM"),     # FOMC 8-9 Dec, statement 2 PM ET on the 9th
+    "bsp": ("2026-12-17", ""),
+    "ecb": ("2026-12-17", ""),
+    "boj": ("2026-12-18", ""),
+}
+MEETING_NAMES = {"bsp": "BSP decision", "fed": "Fed decision", "boj": "BoJ decision",
+                 "ecb": "ECB decision"}
+
+# Scheduled data releases: (date in PHT, label, time in PHT or ""). Delete an entry
+# once its figure is in PRINTS or ph_data.json; until then "Coming up" flags it.
+RELEASES = [
+    ("2026-12-10", "US CPI (Nov)", "9:30 PM"),
+]
 
 # Slower-moving prints shown beside the policy rates. Edit when a new one lands.
 # "ph_cpi" is only a fallback: ph_indicators() overwrites it from the last point of
 # the inflation series in ph_data.json, so PH inflation is updated in ONE place.
 PRINTS = {
-    "ph_cpi":    ("PH inflation",    "7.2% (Sep)",  "from 6.1% in Aug"),
-    "ph_gdp":    ("PH Q2 GDP",       "2.3%",        "Q1 was 2.8% · Q3 due 9 Nov"),
-    "us_cpi":    ("US CPI (y/y)",    "3.4% (Aug)",  "same as July · Sep due 14 Oct"),
-    "us_claims": ("US jobless claims", "197k",      "week to 3 Oct · 199k prior week"),
+    "ph_cpi":    ("PH inflation",    "7.4% (Nov)",  "from 7.8% in Oct"),
+    "ph_gdp":    ("PH Q3 GDP",       "2.1%",        "Q2 was 2.3%"),
+    "us_cpi":    ("US CPI (y/y)",    "3.7% (Sep)",  "Oct not published (data gap) · Nov due 10 Dec"),
+    "us_claims": ("US jobless claims", "181k",      "week to 28 Nov · 191k prior week"),
 }
 
 # The latest move in each figure above, as (signed amount, unit). It is what gets
-# colour-coded, the way the Global Snapshot colours an index's day change. Edit it
-# together with the figure. "ph_cpi" and "ph_jobs" are filled from ph_data.json.
+# colour-coded, the way the index chips colour a day change. Edit it together with
+# the figure. "ph_cpi" and "ph_jobs" are filled from ph_data.json.
 MOVES = {
-    "bsp": (25, "bps"), "fed": (25, "bps"), "boj": (25, "bps"), "ecb": (25, "bps"),
-    "ph_cpi": (1.1, "pts"), "ph_gdp": (-0.5, "pts"), "us_cpi": (0, "pts"),
-    "us_claims": (-2, "k"),
+    "bsp": (50, "bps"), "fed": (25, "bps"), "boj": (25, "bps"), "ecb": (25, "bps"),
+    "ph_cpi": (-0.4, "pts"), "ph_gdp": (-0.2, "pts"), "us_cpi": (0.3, "pts"),
+    "us_claims": (-10, "k"),
 }
 # Colour follows what the move means, not its direction: dearer money, faster
 # inflation and more jobless are red; only for these is a rise green.
 RISE_IS_GOOD = {"ph_gdp"}
+
+# How far ahead "Coming up" looks.
+UPCOMING_DAYS = 14
 
 CITY = {"name": "Manila", "lat": 14.5995, "lon": 120.9842}
 
@@ -69,25 +91,28 @@ PROTECTED_GISTS = {"fd25c59bbbab14d6ea56532bad7bfa9c"}
 # of today plus tomorrow, because by evening today's agenda is mostly spent.
 EDITION = "evening" if NOW.hour >= 12 else "morning"
 
-# Tile order for each edition. Reorder the names to reorder the page; drop a name
-# to hide that block. Blocks: changed, day, portfolio, crypto_fx, news, markets,
-# reference. Morning leads with the portfolio (the US session has just closed, so
-# those values are fresh); evening leads with the US close and risk gauges, ahead
-# of the US open at about 9:30 PM PHT.
+# The page is grouped into buckets, each answering one question. Reorder the names
+# to reorder the page; drop a name to hide a bucket. "Coming up" always sits above
+# them. Morning leads with the portfolio (the US session has just closed); evening
+# leads with markets, ahead of the US open at about 9:30 PM PHT. Economy changes
+# slowest, so it is last in both.
+BUCKETS = {"today": "Today", "portfolio": "Portfolio", "markets": "Markets",
+           "news": "News", "economy": "Economy"}
 LAYOUT = {
-    "morning": ["changed", "day", "portfolio", "crypto_fx", "news", "markets", "reference"],
-    "evening": ["changed", "day", "markets", "portfolio", "crypto_fx", "news", "reference"],
+    "morning": ["today", "portfolio", "markets", "news", "economy"],
+    "evening": ["today", "markets", "portfolio", "news", "economy"],
 }
 
 # Which provider answered for each index on this run. Filled by indices() and read
 # by the template, so the page names the real source instead of assuming one.
 IDX_ORIGIN = {}
 
-def _gnews(query, region="US"):
-    """A Google News RSS search limited to the last day."""
+def _gnews(query, region="US", days=1):
+    """A Google News RSS search limited to the last `days` days."""
     import urllib.parse as _q
     loc = "hl=en-PH&gl=PH&ceid=PH:en" if region == "PH" else "hl=en-US&gl=US&ceid=US:en"
-    return f"https://news.google.com/rss/search?q={_q.quote_plus(query + ' when:1d')}&{loc}"
+    return (f"https://news.google.com/rss/search?q={_q.quote_plus(f'{query} when:{days}d')}"
+            f"&{loc}")
 
 
 # Filipino athletes competing abroad. Edit this list as careers move on; the
@@ -96,6 +121,28 @@ PH_ATHLETES = ["Alex Eala", "EJ Obiena", "Carlos Yulo", "Kai Sotto"]
 # Philippine teams and golfers. Same rule: edit freely.
 PH_SPORTS = ["Gilas Pilipinas", "Miguel Tabuena", "Bianca Pagdanganan", "Dottie Ardina",
              "Rianne Malixi", "Yuka Saso"]
+
+# Named outlets. Each tries the site's own feed first (WordPress sites publish one
+# at /feed/ even when no page links to it), then a Google News search limited to the
+# site. The log says which answered. "days" is how far back to look: Ember posts a
+# few times a week, Context.ph every day. "cats_allow"/"cats_deny" filter on the
+# feed's own category tags; a Google News result has none, so its query is narrowed
+# instead.
+EMBER = {"label": "Ember", "days": 7,
+         "feeds": ["https://ember-energy.org/feed/"],
+         "fallback": _gnews("site:ember-energy.org", days=7)}
+CONTEXT_PH = {
+    "label": "Context.ph", "days": 2,
+    "feeds": ["https://context.ph/feed/"],
+    "fallback": _gnews('site:context.ph (energy OR power OR solar OR electricity OR mining '
+                       'OR economy OR peso OR BSP OR bank OR investment OR earnings OR IPO)',
+                       "PH", days=2),
+    # Energy and business only: no press releases ("Corporate Bulletins"), lifestyle,
+    # sports or opinion.
+    "cats_allow": r"energy|mining|power|econom|business|corporate|bank|insurance|financ"
+                  r"|market|property|real estate|infra|telco|tech|invest",
+    "cats_deny": r"bulletin|lifestyle|sport|opinion|entertain|showbiz|travel|food|press",
+}
 
 # News, weighted by interest. Each category is a list of angles, and the tile takes
 # one headline from each angle in turn, so no single angle can fill the category.
@@ -112,6 +159,14 @@ FEEDS = [
         _gnews('"Federal Reserve" OR "Treasury yields" OR "US inflation" OR "jobs report"'),
         _gnews('"Asian markets" OR "Asia stocks" OR "Southeast Asia stocks" OR Nikkei OR "Hang Seng"'),
         _gnews('"oil prices" OR "Brent crude" OR OPEC OR "gold prices" OR commodities'),
+    ]),
+    ("Energy", "en", [
+        EMBER,
+        CONTEXT_PH,
+        # Power and renewables across the Philippines and Southeast Asia, any outlet.
+        _gnews('(Philippines OR "Southeast Asia" OR ASEAN OR Vietnam OR Indonesia OR Thailand '
+               'OR Malaysia) (solar OR "renewable energy" OR "power plant" OR grid OR electricity '
+               'OR "battery storage" OR LNG OR "energy transition")', "PH", days=2),
     ]),
     ("Crypto", "cr", [
         _gnews("bitcoin OR ethereum crypto"),
@@ -1242,17 +1297,7 @@ def pf_commentary(rows, cash):
                 f'{"added" if hit["_d"] >= 0 else "cost"} ${abs(hit["_d"]):,.0f}.')
     else:
         head += " \u2014 no day moves available for these holdings."
-    # The totals line would go stale as crypto reprices live, so it is ETF-only books.
-    priced = [h for h in rows if h.get("value")]
-    based = [h for h in priced if h.get("basis")]
-    if based and len(based) == len(priced) and not any(h["kind"] == "crypto" for h in rows):
-        val, basis = sum(h["value"] for h in based), sum(h["basis"] for h in based)
-        pl = val - basis
-        line = (f'Value is {usd(val)} against a {usd(basis)} cost basis, so unrealised '
-                f'stands at <b>{"+" if pl >= 0 else "\u2212"}{usd(pl)} '
-                f'({sp(pl / basis * 100, 1)})</b>')
-        line += (f'; with {usd(cash)} cash the book is {usd(val + cash)}.' if cash else ".")
-        out.append(line)
+    # No totals bullet: the four total rows above the fold already say it.
     return head, out
 
 
@@ -1282,7 +1327,7 @@ def equity_gauge(vix):
             "Scale into weakness in tranches rather than single large entries.",
             "Expect correlations to converge — diversification helps less than usual."]
     return {"score": score, "label": f"Equities: {label}", "status": label,
-            "sub": f"VIX {vix:.2f} \u00b7 higher score = calmer", "bullets": bl}
+            "sub": f"VIX {vix:.2f}", "bullets": bl}
 
 
 CR_BUCKETS = {
@@ -1315,7 +1360,7 @@ def crypto_gauge(fg):
                 "bullets": ["Sentiment index unavailable — the live value will load in your browser."]}
     v, lab = fg["value"], fg["label"]
     return {"score": v, "label": f"Crypto: {lab.upper()}", "status": lab.upper(),
-            "sub": "Fear & Greed Index", "bullets": CR_BUCKETS[fg_bucket(v)]}
+            "sub": "Fear &amp; Greed", "bullets": CR_BUCKETS[fg_bucket(v)]}
 
 
 def _overdue(series, lag_months, release_day):
@@ -1430,6 +1475,8 @@ def snapshot_state(d):
         "ph_inf_last": (((ph.get("inflation") or {}).get("series") or [None])[-1]),
         "ph_un_last": (((ph.get("unemployment") or {}).get("series") or [None])[-1]),
         **barista_memory(ph, d.get("prev_state") or {}),
+        "eq_zone": (d.get("eq") or {}).get("status"),
+        "cr_zone": (d.get("cr") or {}).get("status"),
         "edition": EDITION,
         "built": NOW.isoformat(),
     }
@@ -1499,33 +1546,70 @@ def _news_same(a, b):
     return len(a & b) / min(len(a), len(b)) >= 0.6
 
 
-def _news_candidates(url, max_chars=NEWS_MAX_CHARS, sport=False):
-    """Usable headlines from one feed, in the feed's own order."""
+def _news_candidates(url, max_chars=NEWS_MAX_CHARS, sport=False, days=None,
+                     allow=None, deny=None, label=None):
+    """Usable headlines from one feed, in the feed's own order. Returns
+    (headlines, skipped, items_in_feed); items_in_feed is None if the URL did not
+    answer with a parseable feed at all."""
     r = get(url)
     if not r:
-        return [], 0
+        return [], 0, None
     try:
         root = ET.fromstring(r.content)
     except ET.ParseError:
-        return [], 0
-    out, thin = [], 0
+        return [], 0, None
+    google = "news.google.com" in url
+    since = (NOW - dt.timedelta(days=days)) if days else None
+    out, thin, raw = [], 0, 0
     for it in root.iter("item"):
-        t = (it.findtext("title") or "").strip()
+        raw += 1
+        t = html.unescape((it.findtext("title") or "").strip())
         if not t:
             continue
-        # Google News titles end " - Publisher"; keep the publisher separately.
+        if since:
+            try:
+                from email.utils import parsedate_to_datetime
+                when = parsedate_to_datetime(it.findtext("pubDate"))
+                if when < since:
+                    continue
+            except Exception:
+                pass
+        cats = " | ".join((c.text or "") for c in it.findall("category")).lower()
+        if allow and not google:
+            if not re.search(allow, cats) or (deny and re.search(deny, cats)):
+                thin += 1
+                continue
+        # Google News titles end " - Publisher"; keep the publisher separately. Only
+        # Google's titles are split: elsewhere " - " is part of the headline.
         src = (it.findtext("source") or "").strip()
         if src and t.endswith(" - " + src):
             t = t[: -len(src) - 3].strip()
-        elif " - " in t:
+        elif google and " - " in t:
             t, src = [x.strip() for x in t.rsplit(" - ", 1)]
+        src = src or label or ""
         # Drop a trailing site section such as " | Opinion".
         t = re.sub(r"\s+\|\s+[^|]{1,25}$", "", t).strip()
         if not _news_ok(t, src, max_chars, sport):
             thin += 1
             continue
         out.append((t, src))
-    return out, thin
+    return out, thin, raw
+
+
+def _outlet_candidates(spec, max_chars):
+    """A named outlet: its own feed if that answers, else the Google News fallback."""
+    for url in spec.get("feeds", []):
+        got, thin, raw = _news_candidates(url, max_chars, days=spec.get("days"),
+                                          allow=spec.get("cats_allow"),
+                                          deny=spec.get("cats_deny"), label=spec["label"])
+        if raw:
+            print(f"  news: {spec['label']} via its own feed, {len(got)} usable of {raw}")
+            return got, thin
+    got, thin, raw = _news_candidates(spec["fallback"], max_chars, days=spec.get("days"),
+                                      label=spec["label"])
+    print(f"  news: {spec['label']} via Google News, {len(got)} usable of {raw or 0}"
+          + ("" if raw is not None else " (no answer)"))
+    return got, thin
 
 
 def news():
@@ -1546,8 +1630,11 @@ def news():
         return False
 
     def load(url, tag):
-        cands, thin = _news_candidates(
-            url, NEWS_MAX_CHARS_PH if tag == "ph" else NEWS_MAX_CHARS, sport=(tag == "sp"))
+        cap = NEWS_MAX_CHARS_PH if tag in ("ph", "en") else NEWS_MAX_CHARS
+        if isinstance(url, dict):
+            cands, thin = _outlet_candidates(url, cap)
+        else:
+            cands, thin, _ = _news_candidates(url, cap, sport=(tag == "sp"))
         skipped["thin"] += thin
         return cands
 
@@ -2043,7 +2130,7 @@ function applyFng(d){
   if(g) g.innerHTML=gaugeSvg(d.value)+
     '<div class="val">Crypto: <span style="color:'+zoneColour(d.value)+'">'+
     d.label.toUpperCase()+'</span></div>'+
-    '<div class="lab">Fear &amp; Greed Index</div>';
+    '<div class="lab">Fear &amp; Greed</div>';
   var b=d.value<=25?'ef':d.value<=45?'f':d.value<=55?'n':d.value<=75?'g':'eg';
   var ul=document.getElementById('cr-bullets');
   if(ul&&CRB[b]) ul.innerHTML=CRB[b].map(function(x){return '<li>'+x+'</li>';}).join('');
@@ -2130,7 +2217,8 @@ async function refresh(){
    reports its height; the shell reports which slice of the page is on screen (VT,
    VH), which is needed to centre the overlay and to know when we are at the top. */
 var EMB=false, VT=0, VH=0;
-function sayHeight(){ try{ parent.postMessage({dailyBriefHeight:document.body.offsetHeight},'*'); }catch(e){} }
+function sayHeight(){ try{ parent.postMessage({dailyBriefHeight:document.body.offsetHeight},'*'); }catch(e){}
+  if(window.__sayJump) window.__sayJump(); }
 function placeSplash(){
   if(!EMB||!splashEl) return;
   splashEl.style.position='absolute'; splashEl.style.bottom='auto';
@@ -2148,6 +2236,45 @@ if(window.parent!==window){
     if(splashEl&&splashEl.style.display==='flex') placeSplash();
   });
 }
+
+/* ---------- jump bar ----------
+   Scrolling the page itself, the bar is sticky and highlights the bucket in view.
+   Inside the app shell the page does not scroll, so it reports where each bucket
+   starts and the shell shows a floating copy and does the scrolling. */
+(function(){
+  var nav=document.getElementById('jump'); if(!nav) return;
+  var secs=function(){ return document.querySelectorAll('section.bucket'); };
+  window.__sayJump=function(){
+    if(window.parent===window) return;
+    var y=window.pageYOffset||0;
+    var items=Array.prototype.map.call(secs(),function(s){
+      return {id:s.id,label:s.getAttribute('data-label'),top:Math.round(s.getBoundingClientRect().top+y)}; });
+    try{ parent.postMessage({dailyBriefJump:{items:items,
+      after:Math.round(nav.getBoundingClientRect().bottom+y)}},'*'); }catch(e){}
+  };
+  window.__sayJump();
+  window.addEventListener('load',window.__sayJump);
+  nav.addEventListener('click',function(e){
+    var a=e.target.closest('a'); if(!a) return;
+    e.preventDefault();
+    var id=a.getAttribute('href').slice(1);
+    if(EMB){ try{ parent.postMessage({dailyBriefGoto:id},'*'); }catch(err){} return; }
+    var el=document.getElementById(id); if(!el) return;
+    window.scrollTo({top:el.getBoundingClientRect().top+(window.pageYOffset||0)-nav.offsetHeight-6,
+                     behavior:'smooth'});
+  });
+  var tick=false;
+  window.addEventListener('scroll',function(){
+    if(EMB||tick) return; tick=true;
+    requestAnimationFrame(function(){
+      tick=false;
+      var cur='', lim=nav.offsetHeight+14;
+      Array.prototype.forEach.call(secs(),function(s){ if(s.getBoundingClientRect().top<=lim) cur=s.id; });
+      Array.prototype.forEach.call(nav.querySelectorAll('a'),function(a){
+        a.className=(a.getAttribute('href')==='#'+cur)?'on':''; });
+    });
+  },{passive:true});
+})();
 
 /* ---------- pull down to refresh ----------
    Refreshes the live figures and asks the shell to look for a new edition. It does
@@ -2373,14 +2500,28 @@ def build_html(d):
                 f'<div class="c">{pct_html(v["pct"])}</div></div>')
 
     import urllib.parse as _up
-    news_items = "".join(
-        f'<div class="newsitem"><span class="tag t-{n["cls"]}">{esc(n["tag"])}</span>'
-        f'<a href="https://www.google.com/search?q={_up.quote_plus(n["title"])}" '
-        f'target="_blank" rel="noopener noreferrer">{esc(n["title"])}'
-        f'<span class="ext">\u2197</span></a>'
-        f'{(" <span class=nsrc>" + esc(n["src"]) + "</span>") if n.get("src") else ""}</div>'
-        for n in (d["news"] or [])
-    ) or '<div class="muted">No headlines retrieved.</div>'
+    def news_row(n):
+        return (f'<div class="newsitem"><span class="tag t-{n["cls"]}">{esc(n["tag"])}</span>'
+                f'<a href="https://www.google.com/search?q={_up.quote_plus(n["title"])}" '
+                f'target="_blank" rel="noopener noreferrer">{esc(n["title"])}'
+                f'<span class="ext">↗</span></a>'
+                f'{(" <span class=nsrc>" + esc(n["src"]) + "</span>") if n.get("src") else ""}'
+                f'</div>')
+
+    # One headline per category up front, in FEEDS order; the rest behind a fold.
+    _news = d["news"] or []
+    _lead, _more, _seen_cls = [], [], set()
+    for _cls in [f[1] for f in FEEDS]:
+        for n in _news:
+            if n["cls"] == _cls and _cls not in _seen_cls:
+                _lead.append(n)
+                _seen_cls.add(_cls)
+    _more = [n for n in _news if n not in _lead]
+    news_items = ("".join(news_row(n) for n in _lead)
+                  + (f'<details class="coll" data-k="news"><summary>More headlines · '
+                     f'{len(_more)}</summary>' + "".join(news_row(n) for n in _more)
+                     + '</details>' if _more else "")
+                  ) or '<div class="muted">No headlines retrieved.</div>'
 
     edition_label = f"Schedule \u00b7 today + {CAL_DAYS_AHEAD} days"
 
@@ -2534,11 +2675,8 @@ def build_html(d):
                       f'<div class="c mp">{mv_cell(dpl, True, est)}</div></div>'
                       for lbl, pct, dpl, est in moves)
             + '</div>'
-            + ('<div class="cap">'
-               + ("\u2248 is an estimate: today\u2019s holdings at that day\u2019s prices, "
-                  "ignoring buys and sells since. " if any_est else "")
-               + ("A dash means there is no history that far back yet. " if any_gap else "")
-               + "Value moves with deposits; P&amp;L does not.</div>")
+            + ('<div class="cap">\u2248 is an estimate: today\u2019s holdings at that '
+               'day\u2019s prices, ignoring buys and sells since.</div>' if any_est else "")
             + '</div>')
         # Totals and the one-line read are always on show; the full table and the
         # detail bullets sit behind a fold.
@@ -2552,9 +2690,7 @@ def build_html(d):
                    + "".join(body) + "</table>"
                    + ('<div class="pfnote"><ul>' + "".join(f"<li>{x}</li>" for x in bullets)
                       + "</ul></div>" if bullets else "")
-                   + "</details>"
-                   + ('<div class="cap">Crypto rows and the totals reprice live on every '
-                      'open; everything else is from the build.</div>' if has_crypto else ""))
+                   + "</details>")
 
     # "What changed" - diffed against the previous edition's state.json.
     prev = d.get("prev_state") or {}
@@ -2562,24 +2698,7 @@ def build_html(d):
     phd = d.get("ph") or {}
     chg = []
 
-    def moved(key, now, name="", pct=None):
-        was = prev.get(key)
-        if now is None:
-            return
-        if was is None:
-            chg.append(f'{name} {now:,.2f}' + (f' ({pct:+.2f}%)' if pct is not None else "") + ".")
-        elif abs(now - was) >= 0.005:      # ignore moves that round to +0.00
-            dd = now - was
-            sign = "+" if dd >= 0 else "\u2212"
-            chg.append(f'{name} {now:,.2f} from {was:,.2f} ({sign}{abs(dd):,.2f}).')
-
-    moved("spx", (idx.get("spx") or {}).get("close"), "S&P 500", (idx.get("spx") or {}).get("pct"))
-    moved("ndq", (idx.get("ndq") or {}).get("close"), "Nasdaq", (idx.get("ndq") or {}).get("pct"))
-    ps = phd.get("psei") or {}
-    moved("psei", ps.get("close"), "PSEi", ps.get("pct"))
-    moved("vix", (idx.get("vix") or {}).get("close"), "VIX")
-    moved("usdphp", ((d.get("fx") or {}).get("USD") or {}).get("php"), "USD/PHP")
-
+    # Index and FX moves are not repeated here: the chips show them.
     # ref_changed opens the collapsed rates-and-indicators section and badges it,
     # so a monthly print is not missed just because the section is folded away.
     ref_changed = False
@@ -2598,22 +2717,56 @@ def build_html(d):
             chg.append(f'PH {_key} series updated: {mon(_now[0])} {_now[1]}%.')
             ref_changed = True
 
-    vx = (idx.get("vix") or {}).get("close")
-    pcts = [v.get("pct") for v in (idx.get("spx"), idx.get("ndq"), ps) if v and v.get("pct")]
-    tone = ("risk-on" if pcts and sum(pcts) / len(pcts) > 0.25 else
-            "risk-off" if pcts and sum(pcts) / len(pcts) < -0.25 else "mixed")
-    vol = "calm" if (vx or 0) < 16 else ("unsettled" if (vx or 0) < 25 else "stressed")
-    fgv = (d.get("fg") or {}).get("value")
-    ct = ""
-    if fgv is not None:
-        word = "greedy" if fgv > 55 else ("fearful" if fgv < 45 else "neutral")
-        ct = f', crypto sentiment {word} at {fgv}'
-    sentiment = f'<b>Overall:</b> equities {tone}, volatility {vol}{ct}.'
+    # ---------------------------------------------------------- coming up
+    # Forward-looking: the next central-bank decisions and data releases, then any
+    # real change since the last edition (a rate move, a new print). A date that has
+    # passed without the config being updated is flagged rather than dropped.
+    def _when(day, hhmm):
+        try:
+            t = dt.datetime.strptime(hhmm, "%I:%M %p").time() if hhmm else dt.time(23, 59)
+            return dt.datetime.combine(dt.date.fromisoformat(day), t, PHT)
+        except Exception:
+            return None
 
-    if not chg:
-        chg = ["Nothing material moved since the previous edition."]
-    tldr = ('<ul class="chg">' + "".join(f"<li>{x}</li>" for x in chg)
-            + f'</ul><div class="chgsum">{sentiment}</div>')
+    def _daylbl(day):
+        dd = dt.date.fromisoformat(day)
+        if dd == NOW.date():
+            return "Today"
+        if dd == NOW.date() + dt.timedelta(days=1):
+            return "Tomorrow"
+        return dd.strftime("%a %-d %b")
+
+    ev, stale = [], []
+    for k, (day, hhmm) in MEETINGS.items():
+        w_ = _when(day, hhmm)
+        if not w_:
+            continue
+        if w_ < NOW:
+            stale.append(f'{MEETING_NAMES.get(k, k)} was on {dt.date.fromisoformat(day):%-d %b}: '
+                         f'update its rate and next date in the builder.')
+        else:
+            ev.append((w_, day, hhmm, MEETING_NAMES.get(k, k)))
+    for day, label, hhmm in RELEASES:
+        w_ = _when(day, hhmm)
+        if not w_:
+            continue
+        if w_ < NOW:
+            stale.append(f'{label} came out {dt.date.fromisoformat(day):%-d %b}: '
+                         f'update the figure and remove it from RELEASES.')
+        else:
+            ev.append((w_, day, hhmm, label))
+    ev = [e for e in sorted(ev) if e[0] <= NOW + dt.timedelta(days=UPCOMING_DAYS)][:6]
+    up_rows = "".join(
+        f'<tr><td class="ud">{_daylbl(day)}<span class="ut">{esc(hhmm)}</span></td>'
+        f'<td>{esc(lbl)}</td></tr>' for _, day, hhmm, lbl in ev)
+    upcoming_html = (f'<table class="upc">{up_rows}</table>' if up_rows else
+                     f'<div class="muted">Nothing scheduled in the next {UPCOMING_DAYS} days.</div>')
+    if chg:
+        upcoming_html += ('<div class="chgsum"><b>Since last edition:</b> '
+                          + " ".join(chg) + '</div>')
+    if stale:
+        upcoming_html += ('<div class="note"><ul>' + "".join(f"<li>{esc(x)}</li>" for x in stale)
+                          + '</ul></div>')
 
     # Weather alerts + the 5-day strip live together behind one collapsible.
     al = d.get("alerts") or []
@@ -2644,8 +2797,8 @@ def build_html(d):
         if un.get("series"):
             ph_html += ('<div class="chartblk"><h4>' + esc(un.get("label", "Unemployment"))
                         + "</h4>" + line_svg([(mon(k), v) for k, v in un["series"]])
-                        + '<div class="cap">PSA Labour Force Survey.' + due_cap(un)
-                        + '</div></div>')
+                        + ('<div class="cap">' + due_cap(un) + '</div>' if due_cap(un) else "")
+                        + '</div>')
         ba = ph.get("barista") or {}
         if ba.get("minutes"):
             mins = ba["minutes"]
@@ -2677,10 +2830,6 @@ def build_html(d):
         best = max(rows_ok, key=lambda c: c["chg"])
         worst = min(rows_ok, key=lambda c: c["chg"])
         ups = [c for c in rows_ok if c["chg"] > 0]
-        btc = next((c for c in rows_ok if c["sym"] == "BTC"), None)
-        if btc:
-            cl.append(f'<b>BTC {money(btc["price"])}</b>, '
-                      f'{"up" if btc["chg"] >= 0 else "down"} {abs(btc["chg"]):.2f}% on the day.')
         cl.append(f'Breadth {len(ups)} of {len(rows_ok)} higher · best {best["sym"]} '
                   f'{best["chg"]:+.2f}%, worst {worst["sym"]} {worst["chg"]:+.2f}%.')
     # A dropped price source and the Fear & Greed reading are deliberately not
@@ -2688,8 +2837,6 @@ def build_html(d):
     cr_note = ('<div class="note"><b>What moved</b><ul>'
                + "".join(f"<li>{x}</li>" for x in cl) + "</ul></div>") if cl else ""
 
-    eq_bul = "".join(f"<li>{b}</li>" for b in g_eq["bullets"])
-    cr_bul = "".join(f"<li>{b}</li>" for b in g_cr["bullets"])
 
 
     # ------------------------------------------------------------------ blocks
@@ -2712,63 +2859,54 @@ def build_html(d):
     if _ps.get("close"):
         idx_note += " PSEi is updated by hand in ph_data.json."
 
-    card_wx = (f'<div class="card"><h2>{w["emoji"] if w else ""} Weather \u2014 {CITY["name"]}</h2>'
-               f'{wx}{wx_note}</div>')
-    card_cal = f'<div class="card"><h2>\U0001F4C5 {edition_label}</h2>{cal_html}</div>'
-
     B = {}
-    B["changed"] = (f'<div class="card solo changed"><h2>\U0001F501 What changed '
-                    f'{"since this morning" if evening else "overnight"}</h2>{tldr}</div>')
+    B["today"] = (f'<div class="card solo"><h2>{w["emoji"] if w else ""} Weather — '
+                  f'{CITY["name"]}</h2>{wx}{wx_note}</div>')
 
-    # Evening leads with the schedule: tomorrow's plans matter more than tonight's weather.
-    B["day"] = ('<div class="grid g2">'
-                + (card_cal + card_wx if evening else card_wx + card_cal) + '</div>')
+    # Portfolio and News sit in buckets of the same name, so their cards carry no
+    # second title.
+    B["portfolio"] = f'<div class="card solo">{pf_html}</div>'
 
-    B["portfolio"] = f'<div class="card solo"><h2>\U0001F4C8 Portfolio</h2>{pf_html}</div>'
+    # Gauge implications only on the day a gauge changes zone: the advice is fixed
+    # per zone, so on any other day it would repeat yesterday's word for word.
+    _impl = []
+    for _nm, _g, _key, _ul in (("Equities", g_eq, "eq_zone", ""),
+                               ("Crypto", g_cr, "cr_zone", ' id="cr-bullets"')):
+        _was, _now = prev.get(_key), _g.get("status")
+        if _was and _now and _was != _now and "UNKNOWN" not in (_was, _now):
+            _impl.append(f'<div><h3>{_nm}: {esc(_was)} → {esc(_now)}</h3><ul{_ul}>'
+                         + "".join(f"<li>{b}</li>" for b in _g["bullets"]) + "</ul></div>")
+    impl_html = ('<div class="impl">' + "".join(_impl) + '</div><div class="cap">A gauge '
+                 'changed zone since the last edition. General directional reads, not '
+                 'financial advice.</div>') if _impl else ""
+    idx_warn = (f'<div class="cap">{", ".join(_stale)} carried over from the previous build '
+                f'— no provider answered this time.</div>') if _stale else ""
 
-    B["markets"] = f"""<div class="grid g2">
- <div class="card"><h2>\U0001F310 Global Snapshot</h2>
-  <div class="idx">{chip('S&P 500','spx')}{chip('Nasdaq','ndq')}{chip('VIX','vix')}{psei_chip}</div>
-  <div class="cap">{idx_note}</div>
- </div>
- <div class="card"><h2>\U0001F3AF Risk Gauges</h2>
-  <div class="gwrap">
-   <div class="gauge">{gauge_svg(g_eq['score'], EQ_ZONES)}
-    <div class="val">{g_eq['label'].rsplit(": ", 1)[0]}: <span style="color:{zone_colour(g_eq['score'], EQ_ZONES)}">{g_eq['status']}</span></div><div class="lab">{g_eq['sub']}</div></div>
-   <div class="gauge" id="gauge-cr">{gauge_svg(g_cr['score'], CR_ZONES)}
-    <div class="val">{g_cr['label'].rsplit(": ", 1)[0]}: <span style="color:{zone_colour(g_cr['score'], CR_ZONES)}">{g_cr['status']}</span></div><div class="lab">{g_cr['sub']}</div></div>
-  </div>
-  <details class="coll" data-k="risk"><summary>What the gauges imply</summary>
-  <div class="impl">
-   <div><h3>Equities \u2014 implications</h3><ul>{eq_bul}</ul></div>
-   <div><h3>Crypto \u2014 implications</h3><ul id="cr-bullets">{cr_bul}</ul></div>
-  </div>
-  <div class="cap">General directional reads from the gauges \u2014 not financial advice.</div>
-  </details>
- </div>
+    def gauge_box(g, zones, gid=""):
+        return (f'<div class="gauge"{gid}>{gauge_svg(g["score"], zones)}'
+                f'<div class="val">{g["label"].rsplit(": ", 1)[0]}: <span style="color:'
+                f'{zone_colour(g["score"], zones)}">{g["status"]}</span></div>'
+                f'<div class="lab">{g["sub"]}</div></div>')
+
+    B["markets"] = f"""<div class="card solo"><h2>\U0001F310 Indices &amp; risk</h2>
+  <div class="idx">{chip('S&P 500','spx')}{chip('Nasdaq','ndq')}{psei_chip}</div>
+  {idx_warn}
+  <div class="gwrap">{gauge_box(g_eq, EQ_ZONES)}{gauge_box(g_cr, CR_ZONES, ' id="gauge-cr"')}</div>
+  {impl_html}
 </div>
-"""
-
-    B["crypto_fx"] = f"""<div class="grid g2">
+<div class="grid g2">
  <div class="card"><h2>\U0001FA99 Crypto</h2>
   {cr_main}
   <details class="coll" data-k="coins"><summary>Other coins</summary>{cr_rest}</details>
-  {cr_note}
-  <div class="cap">Live on every open. Median of Coinbase, CoinGecko
-  and Binance; a source more than 25% from the median is dropped and named under Src.</div></div>
- <div class="card"><h2>\U0001F4B1 FX \u2014 Philippine Peso</h2>
+  {cr_note}</div>
+ <div class="card"><h2>\U0001F4B1 FX — Philippine Peso</h2>
   {fx_main}
   <details class="coll" data-k="fx"><summary>Other currencies</summary>{fx_rest}</details>
-  <div class="cap">ECB reference fix {fx_asof}; moves are against
-  the previous fix. Green means the peso strengthened.</div></div>
+  <div class="cap">ECB fix {fx_asof}</div></div>
 </div>
 """
 
-    B["news"] = f"""<div class="card solo"><h2>\U0001F4F0 News You Follow</h2>
- <div class="newsgrid">{news_items}</div>
- <div class="cap">Headlines open a Google search in a new tab.
- Refreshed at each build.</div></div>
-"""
+    B["news"] = f'<div class="card solo"><div class="newsgrid">{news_items}</div></div>'
 
     PH, US, JP, EU = ("\U0001F1F5\U0001F1ED", "\U0001F1FA\U0001F1F8",
                       "\U0001F1EF\U0001F1F5", "\U0001F1EA\U0001F1FA")
@@ -2792,6 +2930,15 @@ def build_html(d):
                 f'<div class="v">{esc(value)}</div>'
                 f'<div class="c">{move_html(key) or "&nbsp;"}</div></div>')
 
+    def rate_note(k):
+        """Last move, then the next decision date from MEETINGS."""
+        nxt = MEETINGS.get(k)
+        try:
+            return f"{RATES[k][1]} \u00b7 next {dt.date.fromisoformat(nxt[0]):%-d %b}" if nxt \
+                else RATES[k][1]
+        except Exception:
+            return RATES[k][1]
+
     def ref_row(flag, key, label, value, note):
         """Name in semibold, figure large and bold, then the coloured move and the
         commentary small on their own line. The flag already says the country, so a
@@ -2814,30 +2961,49 @@ def build_html(d):
 
     # Slow-moving figures: one always-visible summary line, detail folded beneath.
     # The fold opens itself, and the heading is badged, on a build where one changed.
-    B["reference"] = f"""<div class="card solo"><h2>\U0001F3DB\ufe0f Rates &amp; PH indicators{' <span class="newdot">Updated</span>' if ref_changed else ''}</h2>
- <div class="idx">{ref_chip("BSP rate", RATES['bsp'][0], "bsp")}{ref_chip("Fed funds", RATES['fed'][0], "fed")}{ref_chip("PH inflation" + (" \u00b7 " + _cpi_m.rstrip(")") if _cpi_m else ""), _cpi_v, "ph_cpi")}{jobs_chip}</div>
- <div class="cap">Moves are the latest change in each figure. Red means dearer money, faster
- inflation, more jobless or slower growth; green the reverse.</div>
+    B["economy"] = f"""<div class="card solo"><h2>\U0001F3DB️ Rates &amp; PH indicators{' <span class="newdot">Updated</span>' if ref_changed else ''}</h2>
+ <div class="idx">{ref_chip("BSP rate", RATES['bsp'][0], "bsp")}{ref_chip("Fed funds", RATES['fed'][0], "fed")}{ref_chip("PH inflation" + (" · " + _cpi_m.rstrip(")") if _cpi_m else ""), _cpi_v, "ph_cpi")}{jobs_chip}</div>
  <details class="coll"{' open' if ref_changed else ' data-k="ref"'}><summary>Policy rates, prints and charts</summary>
   <table class="reft">
    <tr><th colspan="2">Policy rates</th></tr>
-   {ref_row(PH, "bsp", "BSP policy rate", *RATES['bsp'])}
-   {ref_row(US, "fed", "Fed funds rate", *RATES['fed'])}
-   {ref_row(JP, "boj", "BoJ policy rate", *RATES['boj'])}
-   {ref_row(EU, "ecb", "ECB deposit rate", *RATES['ecb'])}
+   {ref_row(PH, "bsp", "BSP policy rate", RATES['bsp'][0], rate_note('bsp'))}
+   {ref_row(US, "fed", "Fed funds rate", RATES['fed'][0], rate_note('fed'))}
+   {ref_row(JP, "boj", "BoJ policy rate", RATES['boj'][0], rate_note('boj'))}
+   {ref_row(EU, "ecb", "ECB deposit rate", RATES['ecb'][0], rate_note('ecb'))}
    <tr><th colspan="2">Latest prints</th></tr>
    {ref_row(PH, "ph_cpi", *PRINTS['ph_cpi'])}
    {ref_row(PH, "ph_gdp", *PRINTS['ph_gdp'])}
    {ref_row(US, "us_cpi", *PRINTS['us_cpi'])}
    {ref_row(US, "us_claims", *PRINTS['us_claims'])}
   </table>
-  <div class="cap">Maintained by hand: policy rates and US prints in the builder config,
-  PH inflation and jobs in ph_data.json.</div>
   <div class="refcharts">{ph_html}</div>
  </details></div>
 """
 
-    body = "\n".join(B[name] for name in LAYOUT.get(EDITION, LAYOUT["morning"]) if name in B)
+    upcoming = (f'<div class="card solo upcoming"><h2>\U0001F5D3️ Coming up</h2>'
+                f'{upcoming_html}</div>')
+
+    # Every explanation that reads the same each day, in one place.
+    howto = f"""<details class="coll howto" data-k="howto"><summary>How this page works</summary><ul>
+<li><b>Coming up</b> lists central-bank decisions and data releases in the next {UPCOMING_DAYS} days, from MEETINGS and RELEASES in the builder. A past date it still lists means the builder needs updating.</li>
+<li><b>Indices</b> are the last published US close{(" (" + ", ".join(_src) + ")") if _src else ""}. The PSEi is updated by hand in ph_data.json.</li>
+<li><b>Gauges:</b> the equities score is 100 minus a VIX-based volatility score, so higher is calmer. Crypto is the Fear &amp; Greed Index. Their implications appear only on the day a gauge changes zone.</li>
+<li><b>Crypto</b> refreshes on every open: the median of Coinbase, CoinGecko and Binance. A source more than 25% from the median is dropped and named under Src.</li>
+<li><b>FX</b> uses the ECB reference rates; moves are against the previous fix, and green means the peso strengthened.</li>
+<li><b>Portfolio:</b> crypto rows and the totals reprice on every open; everything else is from the build. In the period chips, Value moves with deposits and P&amp;L does not; a dash means there is no history that far back yet.</li>
+<li><b>Rates &amp; PH indicators:</b> each move is the latest change in that figure. Red means dearer money, faster inflation, more jobless or slower growth; green the reverse. Policy rates and US prints are kept by hand in the builder, PH inflation and jobs in ph_data.json.</li>
+<li><b>News</b> refreshes at each build; headlines open a Google search. Energy draws on Ember, Context.ph (energy and business stories) and a Philippines and Southeast Asia power search.</li>
+<li><b>Sources:</b> Open-Meteo, FRED, Frankfurter (ECB), Coinbase, CoinGecko, Binance, alternative.me, PSA via ph_data.json, Ember, Context.ph, Google News.</li>
+</ul></details>"""
+
+    order = [k for k in LAYOUT.get(EDITION, LAYOUT["morning"]) if k in B]
+    jump = ('<nav class="jump" id="jump">'
+            + "".join(f'<a href="#b-{k}" data-b="{k}">{BUCKETS[k]}</a>' for k in order)
+            + '</nav>')
+    body = (jump + upcoming
+            + "".join(f'<section class="bucket" id="b-{k}" data-label="{BUCKETS[k]}">'
+                      f'<div class="blabel">{BUCKETS[k]}</div>{B[k]}</section>' for k in order)
+            + howto)
 
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -2846,11 +3012,11 @@ def build_html(d):
 <style>
 :root{{color-scheme:light;--cap:#8a6a12;--bg:#f6f7f9;--card:#fff;--ink:#1a2233;--muted:#66707f;--line:#e6e9ee;
  --accent:#1f5eff;--up:#0a8f4d;--down:#d13b3b;--chip:#fbfcfe;
- --t-ph:#e7f0ff;--t-mk:#e8f7ee;--t-cr:#fdeeee;--t-ai:#f3ecfd;--t-sp:#fff2e2;
+ --t-ph:#e7f0ff;--t-mk:#e8f7ee;--t-cr:#fdeeee;--t-ai:#f3ecfd;--t-sp:#fff2e2;--t-en:#e3f6f3;
  --warn:#fff8e6;--warn-bd:#e9c46a;--warn-ink:#6b5518}}
 [data-theme=dark]{{color-scheme:dark;--cap:#d8bd72;--bg:#12151c;--card:#1b2029;--ink:#e8ecf3;--muted:#9aa4b2;
  --line:#2a313d;--accent:#6f9bff;--up:#4cc98a;--down:#f07a7a;--chip:#161b23;
- --t-ph:#1d2c4d;--t-mk:#15342a;--t-cr:#402024;--t-ai:#2e2247;--t-sp:#3d2e15;
+ --t-ph:#1d2c4d;--t-mk:#15342a;--t-cr:#402024;--t-ai:#2e2247;--t-sp:#3d2e15;--t-en:#123a35;
  --warn:#2e2714;--warn-bd:#6b5518;--warn-ink:#e3c884}}
 *{{box-sizing:border-box;margin:0}}
 body{{font:15px/1.55 -apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
@@ -2899,9 +3065,11 @@ ul.news li:last-child{{border-bottom:none}}
 .t-ph{{background:var(--t-ph);color:#5b8dff}} .t-mk{{background:var(--t-mk);color:#2fae6e}}
 .t-cr{{background:var(--t-cr);color:#e06a6a}} .t-ai{{background:var(--t-ai);color:#9a6cf5}}
 .t-sp{{background:var(--t-sp);color:#cf9a3c}}
-.gwrap{{display:flex;gap:22px;justify-content:space-around;flex-wrap:wrap}}
-.gauge{{text-align:center}} .gauge .val{{font-size:15px;font-weight:700}}
-.gauge .lab{{font-size:12.5px;color:var(--muted)}}
+.t-en{{background:var(--t-en);color:#1f9e8f}}
+.gwrap{{display:flex;gap:10px;justify-content:space-around;margin-top:12px}}
+.gauge{{text-align:center;flex:1 1 0;min-width:0}} .gauge svg{{width:100%;max-width:170px}}
+.gauge .val{{font-size:13.5px;font-weight:700;line-height:1.3}}
+.gauge .lab{{font-size:12px;color:var(--muted)}}
 .impl{{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:14px;
  border-top:1px solid var(--line);padding-top:12px}}
 .impl h3{{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:6px}}
@@ -2969,7 +3137,27 @@ table.rest td[data-live=abs],table.rest td[data-live=src]{{white-space:normal}}
 .fxrow .val{{font-variant-numeric:tabular-nums;font-weight:600}}
 .fxbig{{display:flex;justify-content:space-between;align-items:baseline;gap:10px}}
 .fxbig .v{{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}}
-footer{{color:var(--muted);font-size:11.5px;margin-top:6px;line-height:1.6}}
+footer{{color:var(--muted);font-size:11.5px;margin-top:10px;line-height:1.6}}
+/* Buckets: one label per group, then its cards. */
+.bucket{{scroll-margin-top:56px}}
+.blabel{{font-size:15px;font-weight:700;margin:20px 2px 8px;display:flex;align-items:center;gap:10px}}
+.blabel::after{{content:"";flex:1;height:1px;background:var(--line)}}
+/* Jump bar. Sticky when the page scrolls itself; inside the app shell the page does
+   not scroll, so it sits in place and the shell shows its own floating copy. */
+nav.jump{{position:sticky;top:0;z-index:50;display:flex;gap:5px;overflow-x:auto;
+ scrollbar-width:none;padding:8px 0;margin:-6px 0 4px;background:var(--bg)}}
+nav.jump::-webkit-scrollbar{{display:none}}
+nav.jump a{{flex:1 1 auto;text-align:center;font-size:12px;font-weight:600;color:var(--muted);
+ text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:6px 4px;
+ background:var(--card);white-space:nowrap}}
+nav.jump a.on{{color:var(--ink);border-color:var(--ink)}}
+html.embedded nav.jump{{position:static}}
+.upcoming table.upc td{{padding:7px 4px;vertical-align:top}}
+.upcoming td.ud{{white-space:nowrap;font-weight:600;width:1%;padding-right:14px}}
+.upcoming .ut{{display:block;font-weight:400;font-size:11.5px;color:var(--muted)}}
+.upcoming .chgsum{{margin-top:9px;padding-top:9px;border-top:1px solid var(--line);font-size:13px}}
+details.howto{{margin-top:6px}} details.howto ul{{margin:8px 0 0;padding-left:18px;font-size:12px;
+ line-height:1.55;color:var(--muted)}} details.howto li{{margin-bottom:5px}}
 .solo{{margin-bottom:14px}}
 table.pft th,table.pft td{{padding:8px 4px;white-space:nowrap}}
 table.pft th{{font-size:10.5px;letter-spacing:.04em}}
@@ -3062,10 +3250,7 @@ table.reft td{{vertical-align:middle;padding:8px 4px}}
 
 {body}
 
-<footer>Sources: Open-Meteo, FRED, Frankfurter (ECB), Coinbase, CoinGecko, Binance,
-alternative.me, PSA (via ph_data.json), Google News.
-Rebuilt by GitHub Actions at about 6 AM and 6 PM PHT; crypto, FX and sentiment refresh
-on every open.</footer>
+<footer>Rebuilt by GitHub Actions at about 5:30 AM and 5:30 PM PHT.</footer>
 </div>
 <script>
 function ap(t){{document.documentElement.setAttribute('data-theme',t);
@@ -3241,7 +3426,7 @@ def main():
         "prev_state": prev_state,
         "alerts": weather_alerts(w),
         "ph": ph_indicators(),
-        "calendar": calendar_events(),
+        "calendar": None,            # schedule removed from the page (Dec 2026)
         "portfolio": portfolio(cryp),
     }
 
