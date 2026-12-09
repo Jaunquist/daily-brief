@@ -87,6 +87,20 @@ html.flow #view{position:static;display:block;inset:auto}
   background:var(--card);border:1px solid var(--line2);color:var(--paper);border-radius:999px;padding:8px 16px;
   font:600 12px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:none;
   box-shadow:0 4px 14px rgba(0,0,0,.4)}
+/* Floating jump bar, shown once the briefing's own bar has scrolled away. The
+   briefing sends the bucket positions; this page does the scrolling. */
+#jb{position:fixed;top:0;left:0;right:0;z-index:2147483646;display:none;gap:5px;overflow-x:auto;
+  scrollbar-width:none;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));
+  background:rgba(18,21,28,.94);border-bottom:1px solid #2a313d;
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+#jb::-webkit-scrollbar{display:none}
+#jb button,#jb button:hover{flex:1 1 auto;width:auto;margin:0;padding:7px 4px;border-radius:999px;cursor:pointer;
+  white-space:nowrap;font:600 12px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  background:#1b2029;color:#9aa4b2;border:1px solid #2a313d}
+#jb button.on{color:#e8ecf3;border-color:#e8ecf3}
+#jb.light{background:rgba(246,247,249,.94);border-bottom-color:#e6e9ee}
+#jb.light button{background:#fff;color:#66707f;border-color:#e6e9ee}
+#jb.light button.on{color:#1a2233;border-color:#1a2233}
 </style>
 </head>
 <body>
@@ -213,6 +227,53 @@ function growFrame(h){
   tellViewport();
 }
 
+/* ---------- floating jump bar ---------- */
+var JB = { items: [], after: 0 }, jbEl = null, jbTick = false, pageTheme = 'light';
+function frameTop(){
+  var fr = document.getElementById('view');
+  return fr ? fr.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+}
+function jbGo(id){
+  var it = JB.items.filter(function(x){ return x.id === id; })[0];
+  if (!it) return;
+  var barH = (jbEl && jbEl.offsetHeight) || 48;
+  window.scrollTo({ top: Math.max(0, frameTop() + it.top - barH - 6), behavior: 'smooth' });
+}
+function jbUpdate(){
+  if (!jbEl || !JB.items.length) return;
+  var y = window.pageYOffset || 0, ft = frameTop();
+  var show = y - ft > JB.after;
+  jbEl.style.display = show ? 'flex' : 'none';
+  if (!show) return;
+  var lim = y + jbEl.offsetHeight + 14, cur = '';
+  JB.items.forEach(function(it){ if (ft + it.top <= lim) cur = it.id; });
+  Array.prototype.forEach.call(jbEl.querySelectorAll('button'), function(b){
+    b.className = b.getAttribute('data-id') === cur ? 'on' : '';
+  });
+}
+function jbBuild(){
+  if (!jbEl) {
+    jbEl = document.createElement('nav');
+    jbEl.id = 'jb';
+    document.body.appendChild(jbEl);
+    jbEl.addEventListener('click', function(e){
+      var b = e.target.closest('button');
+      if (b) jbGo(b.getAttribute('data-id'));
+    });
+    window.addEventListener('scroll', function(){
+      if (jbTick) return;
+      jbTick = true;
+      requestAnimationFrame(function(){ jbTick = false; jbUpdate(); });
+    }, { passive: true });
+  }
+  jbEl.innerHTML = JB.items.map(function(it){
+    return '<button type="button" data-id="' + String(it.id).replace(/[^\w-]/g, '') + '">'
+         + String(it.label).replace(/</g, '&lt;') + '</button>';
+  }).join('');
+  jbEl.className = pageTheme === 'light' ? 'light' : '';
+  jbUpdate();
+}
+
 /* ---------- status bar follows the briefing's theme (Android standalone) ---------- */
 window.addEventListener('message', function(e){
   var d = e && e.data;
@@ -222,10 +283,15 @@ window.addEventListener('message', function(e){
     var m = document.querySelector('meta[name="theme-color"]');
     if (m) m.setAttribute('content', col);
     pageBg = col;
+    pageTheme = d.dailyBriefTheme;
+    if (jbEl) jbEl.className = pageTheme === 'light' ? 'light' : '';
     if (document.documentElement.classList.contains('flow')) document.body.style.background = col;
   }
   // The briefing reports its height: size the frame to it and let this page scroll.
   if (d.dailyBriefHeight) growFrame(d.dailyBriefHeight);
+  // Bucket positions for the floating jump bar, and jumps asked for by the page's bar.
+  if (d.dailyBriefJump && d.dailyBriefJump.items) { JB = d.dailyBriefJump; jbBuild(); }
+  if (d.dailyBriefGoto) jbGo(d.dailyBriefGoto);
   // The briefing's refresh button asks the shell to re-check for a new edition.
   if (d.dailyBriefCheck) checkFresh(true);
 });
