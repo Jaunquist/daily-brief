@@ -31,20 +31,20 @@ TIMEOUT = 25
 # the workflow will pick the change up on its next run.
 RATES = {
     # (rate, when it last moved and any hold since). The move itself is in MOVES.
-    "bsp":  ("5.50%",        "on 22 Oct"),
-    "fed":  ("3.75-4.00%",   "on 16 Sep, held 28 Oct"),
-    "boj":  ("1.25%",        "on 18 Sep, held 30 Oct"),
-    "ecb":  ("2.50%",        "on 10 Sep, held 29 Oct"),
+    "bsp":  ("5.75%",        "on 17 Dec"),
+    "fed":  ("4.00-4.25%",   "on 9 Dec"),
+    "boj":  ("1.50%",        "on 18 Dec"),
+    "ecb":  ("2.75%",        "on 17 Dec"),
 }
 
 # Next policy decision per central bank: (date in PHT, time in PHT or ""). Shown in
 # "Coming up" and after each rate in the table. Once a date has passed, "Coming up"
-# says so until it is updated here and in RATES/MOVES.
+# says so until it is updated here and in RATES/MOVES. A bank left out has no date
+# shown (BSP: its 2027 calendar was not yet published on 28 Dec 2026).
 MEETINGS = {
-    "fed": ("2026-12-10", "3:00 AM"),     # FOMC 8-9 Dec, statement 2 PM ET on the 9th
-    "bsp": ("2026-12-17", ""),
-    "ecb": ("2026-12-17", ""),
-    "boj": ("2026-12-18", ""),
+    "fed": ("2027-01-28", "3:00 AM"),     # FOMC 26-27 Jan, statement 2 PM ET on the 27th
+    "boj": ("2027-01-22", ""),
+    "ecb": ("2027-02-04", "9:15 PM"),     # 2:15 PM CET
 }
 MEETING_NAMES = {"bsp": "BSP decision", "fed": "Fed decision", "boj": "BoJ decision",
                  "ecb": "ECB decision"}
@@ -52,7 +52,7 @@ MEETING_NAMES = {"bsp": "BSP decision", "fed": "Fed decision", "boj": "BoJ decis
 # Scheduled data releases: (date in PHT, label, time in PHT or ""). Delete an entry
 # once its figure is in PRINTS or ph_data.json; until then "Coming up" flags it.
 RELEASES = [
-    ("2026-12-10", "US CPI (Nov)", "9:30 PM"),
+    ("2027-01-13", "US CPI (Dec)", "9:30 PM"),
 ]
 
 # Slower-moving prints shown beside the policy rates. Edit when a new one lands.
@@ -61,24 +61,24 @@ RELEASES = [
 PRINTS = {
     "ph_cpi":    ("PH inflation",    "7.4% (Nov)",  "from 7.8% in Oct"),
     "ph_gdp":    ("PH Q3 GDP",       "2.1%",        "Q2 was 2.3%"),
-    "us_cpi":    ("US CPI (y/y)",    "3.7% (Sep)",  "Oct not published (data gap) · Nov due 10 Dec"),
-    "us_claims": ("US jobless claims", "181k",      "week to 28 Nov · 191k prior week"),
+    "us_cpi":    ("US CPI (y/y)",    "3.7% (Nov)",  "same as Sep (Oct not published) \u00b7 Dec due 13 Jan"),
+    "us_claims": ("US jobless claims", "181k",      "week to 19 Dec \u00b7 same as prior week"),
 }
 
 # The latest move in each figure above, as (signed amount, unit). It is what gets
 # colour-coded, the way the index chips colour a day change. Edit it together with
 # the figure. "ph_cpi" and "ph_jobs" are filled from ph_data.json.
 MOVES = {
-    "bsp": (50, "bps"), "fed": (25, "bps"), "boj": (25, "bps"), "ecb": (25, "bps"),
-    "ph_cpi": (-0.4, "pts"), "ph_gdp": (-0.2, "pts"), "us_cpi": (0.3, "pts"),
-    "us_claims": (-10, "k"),
+    "bsp": (25, "bps"), "fed": (25, "bps"), "boj": (25, "bps"), "ecb": (25, "bps"),
+    "ph_cpi": (-0.4, "pts"), "ph_gdp": (-0.2, "pts"), "us_cpi": (0, "pts"),
+    "us_claims": (0, "k"),
 }
 # Colour follows what the move means, not its direction: dearer money, faster
 # inflation and more jobless are red; only for these is a rise green.
 RISE_IS_GOOD = {"ph_gdp"}
 
 # How far ahead "Coming up" looks.
-UPCOMING_DAYS = 14
+UPCOMING_DAYS = 31
 
 CITY = {"name": "Manila", "lat": 14.5995, "lon": 120.9842}
 
